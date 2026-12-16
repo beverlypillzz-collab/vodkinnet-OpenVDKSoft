@@ -25,6 +25,9 @@ echo   ║    4   Восстановить настройки                      [юзер]        ║
 echo   ║    5   Подключить сетевые диски                    [юзер]        ║
 echo   ║    6   Сертификаты и КриптоПро                     [юзер/админ]  ║
 echo   ║                                                                  ║
+echo   ║  ЛЮБОЙ ПК                                                        ║
+echo   ║    7   Копировать папки и диски (robocopy)         [юзер/админ]  ║
+echo   ║                                                                  ║
 echo   ║    0   Выход                                                     ║
 echo   ╚══════════════════════════════════════════════════════════════════╝
 echo.
@@ -38,6 +41,7 @@ if "!CH!"=="3" goto :do_programs
 if "!CH!"=="4" goto :do_restore
 if "!CH!"=="5" goto :do_netdrives
 if "!CH!"=="6" goto :do_certs
+if "!CH!"=="7" goto :do_copy
 if "!CH!"=="0" goto :end
 goto :menu
 
@@ -1156,3 +1160,323 @@ call :pickinst
 if errorlevel 1 goto :do_programs
 start "" explorer "!ISRC!"
 goto :do_programs
+
+rem ===================== 7. КОПИРОВАНИЕ ПАПОК И ДИСКОВ (robocopy) =====================
+:do_copy
+cls
+call :title "7. КОПИРОВАНИЕ ПАПОК И ДИСКОВ (robocopy)"
+call :admincheck
+if not defined CP_INIT call :cp_defaults
+echo   Копирует папку или диск целиком, в месте назначения ничего не удаляется
+echo   (кроме режима ЗЕРКАЛО, он включается отдельно и с подтверждением).
+echo.
+echo   ОТКУДА копировать, папка или диск целиком:
+call :pickdest_any
+if errorlevel 1 goto :back
+set "CP_SRC=!BASE!"
+echo.
+echo   КУДА копировать, лучше другой носитель:
+call :pickdest_any
+if errorlevel 1 goto :back
+set "CP_DST=!BASE!"
+if /i "!CP_SRC!"=="!CP_DST!" (
+  echo.
+  echo   Источник и назначение совпадают, укажите другое место.
+  goto :back
+)
+rem ---- запрет копировать внутрь самого себя ----
+set "CP_S=!CP_SRC!\"
+set "CP_T=!CP_DST!\"
+set /a CP_N=0
+:cp_len
+if "!CP_S:~%CP_N%,1!"=="" goto :cp_lend
+set /a CP_N+=1
+goto :cp_len
+:cp_lend
+if /i "!CP_T:~0,%CP_N%!"=="!CP_S!" (
+  echo.
+  echo   Место назначения находится внутри источника, так копировать нельзя.
+  goto :back
+)
+rem ---- имя папки в копии и аргументы robocopy ----
+set "CP_ROOT=0"
+if "!CP_SRC:~-1!"==":" set "CP_ROOT=1"
+set "CP_NAME="
+if "!CP_ROOT!"=="1" (
+  set "CP_NAME=Disk_!CP_SRC:~0,1!"
+  set CP_SRCA="!CP_SRC!\."
+) else (
+  for %%I in ("!CP_SRC!") do set "CP_NAME=%%~nxI"
+  set CP_SRCA="!CP_SRC!"
+)
+
+:cp_menu
+cls
+call :title "7. КОПИРОВАНИЕ: ОПЦИИ"
+set "CL1=все подпапки, включая пустые"
+if "!CP_SUB!"=="2" set "CL1=без пустых подпапок"
+set "CL2=копировать новое и изменённое, по умолчанию"
+if "!CP_MODE!"=="2" set "CL2=не трогать уже существующие файлы"
+if "!CP_MODE!"=="3" set "CL2=только если файл в источнике новее"
+if "!CP_MODE!"=="4" set "CL2=ЗЕРКАЛО, УДАЛИТ в копии лишнее"
+set "CL3=0 повторов, сразу пропускать, быстро"
+if "!CP_RET!"=="1" set "CL3=3 повтора с паузой 5 сек, для плохих дисков"
+set "CL4=1 поток, щадяще для плохого диска"
+if not "!CP_MT!"=="1" set "CL4=!CP_MT! потоков, быстрее на исправных дисках"
+set "CL5=нет"
+if "!CP_APP!"=="Y" set "CL5=ДА"
+set "CL6=нет"
+if "!CP_JUNK!"=="Y" set "CL6=ДА"
+set "CL7=нет, только содержимое и даты"
+if "!CP_ACL!"=="Y" set "CL7=ДА, владелец и права доступа"
+set "CL8=нет"
+if "!CP_BK!"=="Y" set "CL8=ДА, нужны права администратора"
+set "CL9=нет"
+if "!CP_REST!"=="Y" set "CL9=ДА, медленнее, для сети"
+set "CL10=ДА"
+if "!CP_DRY!"=="N" set "CL10=нет"
+set "CL11=ДА"
+if "!CP_VER!"=="N" set "CL11=нет"
+set "CL12=ДА"
+if "!CP_MKDIR!"=="N" set "CL12=нет, содержимое прямо в указанное место"
+if "!CP_MKDIR!"=="Y" (set "CP_FULL=!CP_DST!\!CP_NAME!") else (set "CP_FULL=!CP_DST!")
+if "!CP_FULL:~-1!"==":" set "CP_FULL=!CP_FULL!\."
+echo   Откуда : !CP_SRC!
+echo   Куда   : !CP_FULL!
+echo.
+echo     1   Подпапки ................................ !CL1!
+echo     2   Режим ................................... !CL2!
+echo     3   Повторы при ошибках чтения .............. !CL3!
+echo     4   Потоки .................................. !CL4!
+echo     5   Исключить AppData ....................... !CL5!
+echo     6   Пропускать мусор, tmp и Thumbs.db ....... !CL6!
+echo     7   Копировать права NTFS ................... !CL7!
+echo     8   Режим /B, файлы без доступа ............. !CL8!
+echo     9   Перезапускаемый режим /Z ................ !CL9!
+echo    10   Пробный прогон перед копированием ....... !CL10!
+echo    11   Сверка после копирования ................ !CL11!
+echo    12   Создать папку с именем источника ........ !CL12!
+echo.
+echo   Номер опции, чтобы изменить. ?  справка по опциям.
+echo   Enter, начать.   0, выбрать другие папки.
+echo.
+set "CP_C="
+set /p "CP_C=  : "
+if not defined CP_C goto :cp_go
+if "!CP_C!"=="0" goto :do_copy
+if "!CP_C!"=="?" goto :cp_help
+if "!CP_C!"=="1" call :cp_flip12 CP_SUB
+if "!CP_C!"=="2" set /a CP_MODE=CP_MODE%%4+1
+if "!CP_C!"=="3" call :cp_flip01 CP_RET
+if "!CP_C!"=="4" call :cp_cycmt
+if "!CP_C!"=="5" call :cp_flipyn CP_APP
+if "!CP_C!"=="6" call :cp_flipyn CP_JUNK
+if "!CP_C!"=="7" call :cp_flipyn CP_ACL
+if "!CP_C!"=="8" call :cp_flipyn CP_BK
+if "!CP_C!"=="9" call :cp_flipyn CP_REST
+if "!CP_C!"=="10" call :cp_flipyn CP_DRY
+if "!CP_C!"=="11" call :cp_flipyn CP_VER
+if "!CP_C!"=="12" call :cp_flipyn CP_MKDIR
+goto :cp_menu
+
+:cp_defaults
+set "CP_INIT=1"
+set "CP_SUB=1"
+set "CP_MODE=1"
+set "CP_RET=0"
+set "CP_MT=1"
+set "CP_APP=N"
+set "CP_JUNK=N"
+set "CP_ACL=N"
+set "CP_BK=N"
+set "CP_REST=N"
+set "CP_DRY=Y"
+set "CP_VER=Y"
+set "CP_MKDIR=Y"
+exit /b 0
+
+:cp_flipyn
+if "!%~1!"=="Y" (set "%~1=N") else (set "%~1=Y")
+exit /b 0
+
+:cp_flip12
+if "!%~1!"=="1" (set "%~1=2") else (set "%~1=1")
+exit /b 0
+
+:cp_flip01
+if "!%~1!"=="0" (set "%~1=1") else (set "%~1=0")
+exit /b 0
+
+:cp_cycmt
+if "!CP_MT!"=="1" (
+  set "CP_MT=8"
+) else if "!CP_MT!"=="8" (
+  set "CP_MT=16"
+) else (
+  set "CP_MT=1"
+)
+exit /b 0
+
+:cp_help
+cls
+call :title "ОПИСАНИЕ ОПЦИЙ КОПИРОВАНИЯ, страница 1 из 2"
+echo   1. Подпапки
+echo      Все подпапки, даже пустые, или только те, где есть файлы.
+echo      Для бекапа лучше все: структура останется такой же.
+echo.
+echo   2. Режим
+echo      новое и изменённое: копирует то, чего нет в копии, и файлы,
+echo      которые отличаются по размеру или дате. Ничего не удаляет.
+echo      не трогать существующие: добавляет только отсутствующие файлы,
+echo      уже лежащие в копии не перезаписываются. Удобно для докопирования.
+echo      только если источник новее: перезаписывает лишь более старые
+echo      файлы в копии.
+echo      ЗЕРКАЛО: копия становится точной копией источника, всё лишнее
+echo      в копии УДАЛЯЕТСЯ. Опасно, нужно вручную вписать слово DELETE.
+echo.
+echo   3. Повторы при ошибках чтения
+echo      0 повторов: нечитаемый файл пропускается сразу, копирование идёт
+echo      дальше, это быстро. 3 повтора с паузой 5 сек: даёт диску шанс
+echo      прочитать сбойный файл, но может сильно замедлить копирование.
+echo.
+echo   4. Потоки
+echo      1 поток самый щадящий вариант, лучше для диска с ошибками.
+echo      8 или 16 потоков быстрее на множестве мелких файлов исправного
+echo      диска, но нагружают диск сильнее.
+echo.
+echo   5. Исключить AppData
+echo      Пропускает папки AppData, кэши и настройки программ. Для личных
+echo      файлов обычно не нужны, а места занимают много. Если нужна почта
+echo      или профиль браузера, оставьте выключенным.
+echo.
+echo   6. Пропускать мусор
+echo      Не копирует файлы tmp, Thumbs.db и временные файлы Office.
+echo.
+pause
+cls
+call :title "ОПИСАНИЕ ОПЦИЙ КОПИРОВАНИЯ, страница 2 из 2"
+echo   7. Копировать права NTFS
+echo      Переносит владельца и права доступа. Нужны права администратора.
+echo      Для обычного бекапа не требуется.
+echo.
+echo   8. Режим /B
+echo      Позволяет читать файлы, к которым нет доступа по правам, если
+echo      запущено от администратора. Включайте при ошибках Access denied.
+echo.
+echo   9. Перезапускаемый режим /Z
+echo      Продолжает копирование большого файла после обрыва связи.
+echo      Нужен для сетевых папок, на локальных дисках только замедляет.
+echo.
+echo  10. Пробный прогон
+echo      Перед настоящим копированием показывает список того, что будет
+echo      скопировано, и ничего не копирует. Потом спросит, продолжать ли.
+echo.
+echo  11. Сверка после копирования
+echo      Ещё раз сравнивает источник и копию по размеру и дате. Пустой
+echo      список значит, что все файлы на месте. В режимах 2 и 3 различия
+echo      ожидаемы, там нарочно не перезаписываются часть файлов.
+echo.
+echo  12. Создать папку с именем источника
+echo      ДА: копия ляжет в Куда\ИмяИсточника. Нет: содержимое источника
+echo      копируется прямо в указанное место.
+echo.
+echo   Всегда включено:
+echo      не заходит в ссылки junction, чтобы не зациклиться; даты и атрибуты
+echo      сохраняются; служебная System Volume Information и корзина
+echo      пропускаются; pagefile.sys, hiberfil.sys, swapfile.sys не
+echo      копируются; лог пишется в robocopy.log рядом со скриптом.
+echo.
+pause
+goto :cp_menu
+
+:cp_go
+if not "!CP_MODE!"=="4" goto :cp_build
+echo.
+echo   ВНИМАНИЕ: режим ЗЕРКАЛО удаляет в месте назначения всё, чего нет в источнике.
+set "CP_MIRC="
+set /p "CP_MIRC=  Для подтверждения впишите слово DELETE, иначе вернёмся в меню: "
+if /i not "!CP_MIRC!"=="DELETE" goto :cp_menu
+
+:cp_build
+if "!CP_BK!"=="Y" if "!ADM!"=="0" goto :cp_needadm
+if "!CP_ACL!"=="Y" if "!ADM!"=="0" goto :cp_needadm
+set "CP_SUBF=/E"
+if "!CP_SUB!"=="2" set "CP_SUBF=/S"
+set "CP_O=/XJ !CP_SUBF!"
+if "!CP_MODE!"=="2" set "CP_O=!CP_O! /XC /XN /XO"
+if "!CP_MODE!"=="3" set "CP_O=!CP_O! /XO"
+if "!CP_MODE!"=="4" set "CP_O=!CP_O! /MIR"
+if "!CP_RET!"=="1" (set "CP_O=!CP_O! /R:3 /W:5") else (set "CP_O=!CP_O! /R:0 /W:0")
+if not "!CP_MT!"=="1" set "CP_O=!CP_O! /MT:!CP_MT!"
+if "!CP_ACL!"=="Y" (set "CP_O=!CP_O! /COPYALL /DCOPY:DAT") else (set "CP_O=!CP_O! /COPY:DAT /DCOPY:DAT")
+if "!CP_BK!"=="Y" set "CP_O=!CP_O! /B"
+if "!CP_REST!"=="Y" set "CP_O=!CP_O! /Z"
+set CP_XD=/XD "System Volume Information" "$RECYCLE.BIN"
+if "!CP_APP!"=="Y" set CP_XD=!CP_XD! AppData
+set "CP_XF=pagefile.sys hiberfil.sys swapfile.sys"
+if "!CP_JUNK!"=="Y" set "CP_XF=!CP_XF! *.tmp Thumbs.db ~$*"
+echo.
+echo   ----------------------------------------------------------------
+echo   Источник : !CP_SRC!
+echo   Копия    : !CP_FULL!
+echo   Параметры: !CP_O!
+echo   Лог      : %ROOT%robocopy.log
+echo   ----------------------------------------------------------------
+call :yn "Продолжить"
+if errorlevel 2 goto :cp_menu
+if "!CP_DRY!"=="N" goto :cp_real
+echo.
+echo   Пробный прогон, ничего не копируется, только список:
+echo.
+robocopy !CP_SRCA! "!CP_FULL!" !CP_O! !CP_XD! /XF !CP_XF! /NP /L
+echo.
+call :yn "Выглядит правильно, копировать по-настоящему"
+if errorlevel 2 goto :cp_menu
+
+:cp_real
+echo.
+echo   Копирование, окно не закрывайте.
+echo.
+robocopy !CP_SRCA! "!CP_FULL!" !CP_O! !CP_XD! /XF !CP_XF! /NP /LOG+:"%ROOT%robocopy.log" /TEE
+set "CP_RC=!errorlevel!"
+if "!CP_ROOT!"=="1" if "!CP_MKDIR!"=="Y" attrib -s -h "!CP_FULL!" >nul 2>&1
+>>"%LOG%" echo [%date% %time%] copy !CP_SRC! to !CP_FULL!, code !CP_RC!
+echo.
+if !CP_RC! GEQ 16 goto :cp_fatal
+if !CP_RC! GEQ 8 (
+  echo   ОШИБКИ при копировании, часть файлов не скопирована, код !CP_RC!.
+  echo   Откройте robocopy.log и найдите слово ERROR.
+) else (
+  echo   Копирование завершено без ошибок.
+)
+if "!CP_VER!"=="N" goto :cp_again
+echo.
+echo   Сверка источника и копии...
+robocopy !CP_SRCA! "!CP_FULL!" !CP_SUBF! /XJ /L /XX /R:0 /W:0 /NJH /NJS /NDL /NP !CP_XD! /XF !CP_XF! > "%TEMP%\gz_verify.txt"
+set "CP_DIFF=0"
+for /f %%N in ('findstr /r "[0-9]" "%TEMP%\gz_verify.txt" ^| find /c /v ""') do set "CP_DIFF=%%N"
+echo.
+if "!CP_DIFF!"=="0" (
+  echo   СВЕРКА: всё совпадает, все файлы на месте.
+) else (
+  echo   СВЕРКА: не совпало файлов: !CP_DIFF!. Список:
+  echo.
+  type "%TEMP%\gz_verify.txt"
+)
+goto :cp_again
+
+:cp_fatal
+echo   ОШИБКА: robocopy не смог выполнить копирование, код !CP_RC!.
+echo   Проверьте пути, права и свободное место. Лог: robocopy.log
+goto :cp_again
+
+:cp_needadm
+call :need_admin
+echo.
+pause
+goto :cp_menu
+
+:cp_again
+call :yn "Скопировать что-нибудь ещё"
+if errorlevel 2 goto :back
+goto :do_copy

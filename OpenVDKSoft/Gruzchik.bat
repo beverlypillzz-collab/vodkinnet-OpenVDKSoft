@@ -5,8 +5,9 @@ title ГРУЗЧИК
 color 0A
 set "ROOT=%~dp0"
 set "LOG=%ROOT%gruzchik.log"
+set "VER=1.1.0"
 set "PF86=%ProgramFiles(x86)%"
->>"%LOG%" echo [%date% %time%] start, user %USERNAME%
+>>"%LOG%" echo [%date% %time%] start v%VER%, user %USERNAME%
 
 :menu
 cls
@@ -243,6 +244,8 @@ set "BASE=!SRCDRV!"
 exit /b 0
 
 :pickdest_any
+set "PD_MK=!PD_NEW!"
+set "PD_NEW="
 echo.
 echo   Доступные диски:
 echo.
@@ -268,8 +271,16 @@ if "!DP:~1!"=="" (
 )
 :pickdest_any_chk
 if "!BASE:~-1!"=="\" set "BASE=!BASE:~0,-1!"
-if not exist "!BASE!\" (
+if exist "!BASE!\" exit /b 0
+if not "!PD_MK!"=="1" (
   echo   Такого диска или папки нет.
+  exit /b 1
+)
+call :yn "Такой папки нет, создать"
+if errorlevel 2 exit /b 1
+md "!BASE!" >nul 2>&1
+if not exist "!BASE!\" (
+  echo   Не удалось создать папку.
   exit /b 1
 )
 exit /b 0
@@ -1175,7 +1186,8 @@ call :pickdest_any
 if errorlevel 1 goto :back
 set "CP_SRC=!BASE!"
 echo.
-echo   КУДА копировать, лучше другой носитель:
+echo   КУДА копировать, лучше другой носитель. Новую папку можно создать:
+set "PD_NEW=1"
 call :pickdest_any
 if errorlevel 1 goto :back
 set "CP_DST=!BASE!"
@@ -1390,9 +1402,16 @@ pause
 goto :cp_menu
 
 :cp_go
+if /i "!CP_FULL!"=="!CP_SRC!" goto :cp_same
 if not "!CP_MODE!"=="4" goto :cp_build
+set "CP_Y=!CP_FULL!\"
+if "!CP_FULL:~-2!"=="\." set "CP_Y=!CP_FULL:~0,-1!"
+set "CP_X=!CP_S!"
+call :cp_under
+if not errorlevel 1 goto :cp_mirbad
 echo.
 echo   ВНИМАНИЕ: режим ЗЕРКАЛО удаляет в месте назначения всё, чего нет в источнике.
+echo   Место назначения: !CP_FULL!
 set "CP_MIRC="
 set /p "CP_MIRC=  Для подтверждения впишите слово DELETE, иначе вернёмся в меню: "
 if /i not "!CP_MIRC!"=="DELETE" goto :cp_menu
@@ -1402,6 +1421,7 @@ if "!CP_BK!"=="Y" if "!ADM!"=="0" goto :cp_needadm
 if "!CP_ACL!"=="Y" if "!ADM!"=="0" goto :cp_needadm
 set "CP_SUBF=/E"
 if "!CP_SUB!"=="2" set "CP_SUBF=/S"
+if "!CP_MODE!"=="4" set "CP_SUBF=/E"
 set "CP_O=/XJ !CP_SUBF!"
 if "!CP_MODE!"=="2" set "CP_O=!CP_O! /XC /XN /XO"
 if "!CP_MODE!"=="3" set "CP_O=!CP_O! /XO"
@@ -1452,7 +1472,7 @@ if !CP_RC! GEQ 8 (
 if "!CP_VER!"=="N" goto :cp_again
 echo.
 echo   Сверка источника и копии...
-robocopy !CP_SRCA! "!CP_FULL!" !CP_SUBF! /XJ /L /XX /R:0 /W:0 /NJH /NJS /NDL /NP !CP_XD! /XF !CP_XF! > "%TEMP%\gz_verify.txt"
+robocopy !CP_SRCA! "!CP_FULL!" !CP_SUBF! /XJ /FFT /L /XX /R:0 /W:0 /NJH /NJS /NDL /NP !CP_XD! /XF !CP_XF! > "%TEMP%\gz_verify.txt"
 set "CP_DIFF=0"
 for /f %%N in ('findstr /r "[0-9]" "%TEMP%\gz_verify.txt" ^| find /c /v ""') do set "CP_DIFF=%%N"
 echo.
@@ -1469,6 +1489,32 @@ goto :cp_again
 echo   ОШИБКА: robocopy не смог выполнить копирование, код !CP_RC!.
 echo   Проверьте пути, права и свободное место. Лог: robocopy.log
 goto :cp_again
+
+:cp_same
+echo.
+echo   Источник и место назначения совпадают. Измените опцию 12 или выберите другое место.
+echo.
+pause
+goto :cp_menu
+
+:cp_mirbad
+echo.
+echo   Зеркало здесь удалило бы сам источник, он лежит внутри места назначения.
+echo   Включите опцию 12 или выберите другую папку назначения.
+echo.
+pause
+goto :cp_menu
+
+:cp_under
+rem вход CP_X и CP_Y, оба с \ в конце, код 0 если CP_X начинается с CP_Y
+set /a CP_M=0
+:cp_under_l
+if "!CP_Y:~%CP_M%,1!"=="" goto :cp_under_e
+set /a CP_M+=1
+goto :cp_under_l
+:cp_under_e
+if /i "!CP_X:~0,%CP_M%!"=="!CP_Y!" exit /b 0
+exit /b 1
 
 :cp_needadm
 call :need_admin

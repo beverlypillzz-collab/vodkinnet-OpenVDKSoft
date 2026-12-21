@@ -5,7 +5,7 @@ title ГРУЗЧИК
 color 0A
 set "ROOT=%~dp0"
 set "LOG=%ROOT%gruzchik.log"
-set "VER=1.1.0"
+set "VER=1.2.0"
 set "PF86=%ProgramFiles(x86)%"
 >>"%LOG%" echo [%date% %time%] start v%VER%, user %USERNAME%
 
@@ -16,18 +16,13 @@ echo.
 echo   ╔══════════════════════════════════════════════════════════════════╗
 echo   ║  ░▒▓█  Г Р У З Ч И К  █▓▒░                                       ║
 echo   ╠══════════════════════════════════════════════════════════════════╣
-echo   ║  СТАРЫЙ ПК                                                       ║
-echo   ║    1   Снять настройки, списки, сертификаты и установщики        ║
 echo   ║                                                                  ║
-echo   ║  НОВЫЙ ПК                                                        ║
-echo   ║    2   Перенести профиль со старого диска          [админ]       ║
+echo   ║    1   Снять настройки, списки, сертификаты и установщики        ║
+echo   ║    2   Копирование: профиль, папки, диски          [юзер/админ]  ║
 echo   ║    3   Программы: установщики и установка          [юзер/админ]  ║
 echo   ║    4   Восстановить настройки                      [юзер]        ║
 echo   ║    5   Подключить сетевые диски                    [юзер]        ║
 echo   ║    6   Сертификаты и КриптоПро                     [юзер/админ]  ║
-echo   ║                                                                  ║
-echo   ║  ЛЮБОЙ ПК                                                        ║
-echo   ║    7   Копировать папки и диски (robocopy)         [юзер/админ]  ║
 echo   ║                                                                  ║
 echo   ║    0   Выход                                                     ║
 echo   ╚══════════════════════════════════════════════════════════════════╝
@@ -37,12 +32,11 @@ echo.
 set "CH="
 set /p "CH=  Ваш выбор: "
 if "!CH!"=="1" goto :do_export
-if "!CH!"=="2" goto :do_profile
+if "!CH!"=="2" goto :do_copymenu
 if "!CH!"=="3" goto :do_programs
 if "!CH!"=="4" goto :do_restore
 if "!CH!"=="5" goto :do_netdrives
 if "!CH!"=="6" goto :do_certs
-if "!CH!"=="7" goto :do_copy
 if "!CH!"=="0" goto :end
 goto :menu
 
@@ -250,10 +244,13 @@ echo.
 echo   Доступные диски:
 echo.
 call :listdrives
+echo   Введите номер диска из списка или полный путь к папке.
+echo   Путь можно вставить: правый клик в окне или Ctrl+V. Кавычки не мешают.
+echo.
 set "DP="
-set /p "DP=  Номер диска из списка или полный путь к папке: "
+set /p "DP=  Ваш выбор: "
+call :cleanpath
 if not defined DP exit /b 1
-set "DP=!DP:"=!"
 call :isnum
 if "!ISNUM!"=="0" goto :pickdest_any_path
 call :drvparse
@@ -266,14 +263,24 @@ goto :pickdest_any_chk
 :pickdest_any_path
 if "!DP:~1!"=="" (
   set "BASE=!DP!:"
-) else (
-  set "BASE=!DP!"
+  goto :pickdest_any_chk
 )
+if "!DP:~1!"==":" goto :pickdest_any_abs
+if "!DP:~1,2!"==":\" goto :pickdest_any_abs
+if "!DP:~0,2!"=="\\" goto :pickdest_any_abs
+echo.
+echo   Нужен полный путь, например D:\Папка или \\сервер\папка.
+echo   Прочитано как: [!DP!]
+exit /b 1
+:pickdest_any_abs
+set "BASE=!DP!"
 :pickdest_any_chk
 if "!BASE:~-1!"=="\" set "BASE=!BASE:~0,-1!"
 if exist "!BASE!\" exit /b 0
 if not "!PD_MK!"=="1" (
-  echo   Такого диска или папки нет.
+  echo.
+  echo   Такого диска или папки нет. Прочитано как: [!BASE!]
+  if not "!BASE:?=!"=="!BASE!" echo   В пути есть знак вопроса: окно не поддерживает какой-то символ из имени.
   exit /b 1
 )
 call :yn "Такой папки нет, создать"
@@ -284,6 +291,20 @@ if not exist "!BASE!\" (
   exit /b 1
 )
 exit /b 0
+
+:cleanpath
+rem из DP убираются кавычки и пробелы по краям
+set "DP=!DP:"=!"
+:cleanpath_l
+if not defined DP exit /b 0
+if not "!DP:~0,1!"==" " goto :cleanpath_r
+set "DP=!DP:~1!"
+goto :cleanpath_l
+:cleanpath_r
+if not defined DP exit /b 0
+if not "!DP:~-1!"==" " exit /b 0
+set "DP=!DP:~0,-1!"
+goto :cleanpath_r
 
 :pick_xsrc
 rem выбор источника выгрузки: XS = диск, XOFF = 1 если это не работающая система
@@ -637,19 +658,89 @@ echo   Пароли браузера выгружайте вручную: Chrome, адрес chrome://password-manag
 goto :back
 
 rem ===================== 2. ПЕРЕНОС ПРОФИЛЯ (новый ПК) =====================
+rem ===================== 2. КОПИРОВАНИЕ, подменю сценариев =====================
+:do_copymenu
+cls
+echo.
+echo   ╔══════════════════════════════════════════════════════════════════╗
+echo   ║  КОПИРОВАНИЕ                                                     ║
+echo   ╠══════════════════════════════════════════════════════════════════╣
+echo   ║                                                                  ║
+echo   ║    1   Перенос профиля со старого диска            [админ]       ║
+echo   ║        профиль пользователя целиком на этот ПК                   ║
+echo   ║                                                                  ║
+echo   ║    2   Копия папки или диска целиком                             ║
+echo   ║        новое и изменённое, ничего не удаляется                   ║
+echo   ║                                                                  ║
+echo   ║    3   Докопировать только недостающее                           ║
+echo   ║        существующие в копии файлы не трогаются                   ║
+echo   ║                                                                  ║
+echo   ║    4   Обновить копию                                            ║
+echo   ║        перезаписать, только если файл в источнике новее          ║
+echo   ║                                                                  ║
+echo   ║    5   Зеркало, точная копия                                     ║
+echo   ║        УДАЛЯЕТ в копии лишнее, нужно подтверждение               ║
+echo   ║                                                                  ║
+echo   ║    6   Свои настройки                                            ║
+echo   ║        все опции открыты, ничего не выбрано заранее              ║
+echo   ║                                                                  ║
+echo   ║    0   Назад                                                     ║
+echo   ╚══════════════════════════════════════════════════════════════════╝
+echo.
+set "KC="
+set /p "KC=  Ваш выбор: "
+if "!KC!"=="1" goto :do_profile
+if "!KC!"=="2" goto :cs_copy
+if "!KC!"=="3" goto :cs_add
+if "!KC!"=="4" goto :cs_upd
+if "!KC!"=="5" goto :cs_mir
+if "!KC!"=="6" goto :cs_own
+if "!KC!"=="0" goto :menu
+goto :do_copymenu
+
+:cs_copy
+if not defined CP_INIT call :cp_defaults
+set "CP_MODE=1"
+set "CP_TTL=КОПИЯ ПАПКИ ИЛИ ДИСКА"
+goto :do_copy
+:cs_add
+if not defined CP_INIT call :cp_defaults
+set "CP_MODE=2"
+set "CP_TTL=ДОКОПИРОВАТЬ ТОЛЬКО НЕДОСТАЮЩЕЕ"
+goto :do_copy
+:cs_upd
+if not defined CP_INIT call :cp_defaults
+set "CP_MODE=3"
+set "CP_TTL=ОБНОВИТЬ КОПИЮ"
+goto :do_copy
+:cs_mir
+if not defined CP_INIT call :cp_defaults
+set "CP_MODE=4"
+set "CP_TTL=ЗЕРКАЛО, ТОЧНАЯ КОПИЯ"
+goto :do_copy
+:cs_own
+if not defined CP_INIT call :cp_defaults
+set "CP_TTL=СВОИ НАСТРОЙКИ"
+goto :do_copy
+
+:back_copy
+echo.
+pause
+goto :do_copymenu
+
 :do_profile
 cls
-call :title "2. ПЕРЕНОС ПРОФИЛЯ СО СТАРОГО ДИСКА"
+call :title "2. КОПИРОВАНИЕ: ПЕРЕНОС ПРОФИЛЯ СО СТАРОГО ДИСКА"
 call :admincheck
 call :need_admin
-if errorlevel 1 goto :back
+if errorlevel 1 goto :back_copy
 call :pickdisk
-if errorlevel 1 goto :back
+if errorlevel 1 goto :back_copy
 call :pickuser "%OLD%\Users" "Откуда копировать, профиль на старом диске:"
-if errorlevel 1 goto :back
+if errorlevel 1 goto :back_copy
 set "SRC=%PICKED%"
 call :pickuser "%SystemDrive%\Users" "Куда копировать, профиль пользователя на этом ПК, если нужного нет в списке, войдите под ним один раз:"
-if errorlevel 1 goto :back
+if errorlevel 1 goto :back_copy
 set "DST=%PICKED%"
 echo.
 set "XD="
@@ -665,7 +756,7 @@ if errorlevel 2 goto :prof_real
 robocopy "!SRC!" "!DST!" /E /B /COPY:DAT /DCOPY:DAT /XJ /XO /R:1 /W:1 /MT:8 %XD% /XF NTUSER.DAT* ntuser.ini ntuser.pol /NP /L
 echo.
 call :yn "Выглядит правильно, копировать по-настоящему"
-if errorlevel 2 goto :back
+if errorlevel 2 goto :back_copy
 :prof_real
 robocopy "!SRC!" "!DST!" /E /B /COPY:DAT /DCOPY:DAT /XJ /XO /R:1 /W:1 /MT:8 %XD% /XF NTUSER.DAT* ntuser.ini ntuser.pol /NP /LOG+:"%ROOT%robocopy.log" /TEE
 if errorlevel 8 (
@@ -677,33 +768,9 @@ if errorlevel 8 (
 )
 :prof_extra
 echo.
-call :yn "Скопировать ещё одну папку, например рабочие данные с другого диска"
-if errorlevel 2 goto :back
-set "XF1="
-set "XT1="
-set /p "XF1=  Откуда, путь: "
-set /p "XT1=  Куда, путь: "
-if not defined XF1 goto :prof_extra
-if not defined XT1 goto :prof_extra
-if "!XF1:~-1!"=="\" set "XF1=!XF1:~0,-1!"
-if "!XT1:~-1!"=="\" set "XT1=!XT1:~0,-1!"
-if "!XF1:~-1!"==":" set "XF1=!XF1!\."
-if "!XT1:~-1!"==":" set "XT1=!XT1!\."
-if not exist "!XF1!\" (
-  echo   Папки-источника нет: !XF1!
-  goto :prof_extra
-)
-echo.
-echo   Источник:   !XF1!
-echo   Назначение: !XT1!
-call :yn "Сначала пробный прогон, только список"
-if errorlevel 2 goto :ex_real
-robocopy "!XF1!" "!XT1!" /E /B /COPY:DAT /DCOPY:DAT /XJ /XO /R:1 /W:1 /MT:8 /NP /L
-call :yn "Выглядит правильно, копировать по-настоящему"
-if errorlevel 2 goto :prof_extra
-:ex_real
-robocopy "!XF1!" "!XT1!" /E /B /COPY:DAT /DCOPY:DAT /XJ /XO /R:1 /W:1 /MT:8 /NP /LOG+:"%ROOT%robocopy.log" /TEE
-goto :prof_extra
+call :yn "Скопировать ещё что-нибудь, например рабочие данные с другого диска"
+if errorlevel 2 goto :back_copy
+goto :cs_copy
 
 rem ===================== 3. ПРОГРАММЫ, подменю =====================
 :do_programs
@@ -1172,29 +1239,30 @@ if errorlevel 1 goto :do_programs
 start "" explorer "!ISRC!"
 goto :do_programs
 
-rem ===================== 7. КОПИРОВАНИЕ ПАПОК И ДИСКОВ (robocopy) =====================
+rem ===================== 2. КОПИРОВАНИЕ: ПАПКИ И ДИСКИ, общий движок =====================
 :do_copy
 cls
-call :title "7. КОПИРОВАНИЕ ПАПОК И ДИСКОВ (robocopy)"
+if not defined CP_TTL set "CP_TTL=КОПИЯ ПАПКИ ИЛИ ДИСКА"
+call :title "2. КОПИРОВАНИЕ: !CP_TTL!"
 call :admincheck
 if not defined CP_INIT call :cp_defaults
-echo   Копирует папку или диск целиком, в месте назначения ничего не удаляется
-echo   (кроме режима ЗЕРКАЛО, он включается отдельно и с подтверждением).
+echo   Режим и остальные опции можно изменить на следующем шаге.
+echo   В копии что-либо удаляется только в режиме ЗЕРКАЛО и после подтверждения.
 echo.
 echo   ОТКУДА копировать, папка или диск целиком:
 call :pickdest_any
-if errorlevel 1 goto :back
+if errorlevel 1 goto :back_copy
 set "CP_SRC=!BASE!"
 echo.
 echo   КУДА копировать, лучше другой носитель. Новую папку можно создать:
 set "PD_NEW=1"
 call :pickdest_any
-if errorlevel 1 goto :back
+if errorlevel 1 goto :back_copy
 set "CP_DST=!BASE!"
 if /i "!CP_SRC!"=="!CP_DST!" (
   echo.
   echo   Источник и назначение совпадают, укажите другое место.
-  goto :back
+  goto :back_copy
 )
 rem ---- запрет копировать внутрь самого себя ----
 set "CP_S=!CP_SRC!\"
@@ -1208,7 +1276,7 @@ goto :cp_len
 if /i "!CP_T:~0,%CP_N%!"=="!CP_S!" (
   echo.
   echo   Место назначения находится внутри источника, так копировать нельзя.
-  goto :back
+  goto :back_copy
 )
 rem ---- имя папки в копии и аргументы robocopy ----
 set "CP_ROOT=0"
@@ -1224,7 +1292,7 @@ if "!CP_ROOT!"=="1" (
 
 :cp_menu
 cls
-call :title "7. КОПИРОВАНИЕ: ОПЦИИ"
+call :title "2. КОПИРОВАНИЕ: ОПЦИИ"
 set "CL1=все подпапки, включая пустые"
 if "!CP_SUB!"=="2" set "CL1=без пустых подпапок"
 set "CL2=копировать новое и изменённое, по умолчанию"
@@ -1524,5 +1592,5 @@ goto :cp_menu
 
 :cp_again
 call :yn "Скопировать что-нибудь ещё"
-if errorlevel 2 goto :back
+if errorlevel 2 goto :back_copy
 goto :do_copy
